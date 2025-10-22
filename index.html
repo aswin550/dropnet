@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DropNet - Secure File Sharing</title>
+
+    <!-- 1. Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- 2. Load React Libraries -->
+    <!-- React Core -->
+    <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+    <!-- React DOM (for browsers) -->
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+    
+    <!-- 3. Load Add-on Libraries -->
+    <!-- Framer Motion (for animation) -->
+    <script src="https://unpkg.com/framer-motion@10.16.4/dist/framer-motion.js"></script>
+    <!-- Lucide Icons (for icons) -->
+    <script src="https://unpkg.com/lucide-react@0.284.0/dist/lucide-react.js"></script>
+    
+    <!-- 4. Load Babel (to read JSX) -->
+    <!-- This is the magic script that lets us write React code directly in HTML -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Custom Styling & Fonts -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* Custom Animations (from our React file) */
+        @keyframes spin-slow-1 {
+          from { transform: rotate(0deg) translateX(5%) translateY(5%); }
+          to { transform: rotate(360deg) translateX(5%) translateY(5%); }
+        }
+        @keyframes spin-slow-2 {
+          from { transform: rotate(0deg) translateX(-10%) translateY(-10%); }
+          to { transform: rotate(360deg) translateX(-10%) translateY(-10%); }
+        }
+        .animate-spin-slow-1 { animation: spin-slow-1 55s linear infinite; }
+        .animate-spin-slow-2 { animation: spin-slow-2 65s linear infinite; }
+        
+        @keyframes pulse-slow { 
+          0%, 100% { opacity: 1; transform: scale(1) rotate(12deg); } 
+          50% { opacity: 0.8; transform: scale(1.1) rotate(12deg); } 
+        }
+        .animate-pulse-slow { animation: pulse-slow 3s infinite ease-in-out; }
+
+        /* Fix for Lucide icons */
+        .lucide {
+            display: inline-block;
+            vertical-align: middle;
+        }
+    </style>
+</head>
+<body class="antialiased">
+    <!-- This is where our React app will be rendered -->
+    <div id="root"></div>
+
+    <!-- 
+      5. YOUR REACT APPLICATION 
+      Note the type="text/babel" - this tells Babel to transform this script.
+    -->
+    <script type="text/babel">
+        // Destructure all our dependencies from their window objects
+        const { useState, useEffect, useCallback, StrictMode } = React;
+        const { motion, AnimatePresence } = FramerMotion;
+        
+        // Lucide icons are available in the `LucideReact` global object
+        const { 
+            UploadCloud, DownloadCloud, Zap, Home, Lock, User, Link, File, ArrowRight, X, Loader2, Sun, Moon 
+        } = LucideReact;
+
+        // --- Animated Background Component ---
+        const DynamicBackground = () => (
+          <div className="fixed inset-0 -z-10 overflow-hidden bg-gray-50 dark:bg-gray-950 transition-colors duration-300">
+            <div className="absolute top-0 left-0 w-[80vmax] h-[80vmax] -translate-x-1/2 -translate-y-1/2 animate-spin-slow-1 rounded-full bg-[radial-gradient(ellipse_at_center,_rgba(129,140,248,0.1)_0%,_rgba(129,140,248,0)_70%)] dark:bg-[radial-gradient(ellipse_at_center,_rgba(129,140,248,0.15)_0%,_rgba(129,140,248,0)_70%)]" />
+            <div className="absolute bottom-0 right-0 w-[60vmax] h-[60vmax] translate-x-1/4 translate-y-1/4 animate-spin-slow-2 rounded-full bg-[radial-gradient(ellipse_at_center,_rgba(99,102,241,0.1)_0%,_rgba(99,102,241,0)_70%)] dark:bg-[radial-gradient(ellipse_at_center,_rgba(99,102,241,0.15)_0%,_rgba(99,102,241,0)_70%)]" />
+          </div>
+        );
+
+        // --- Shared Components for Aesthetic Consistency ---
+
+        const AppCard = ({ title, children, showHome = true, onNavigate }) => (
+          <div className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-xl border border-gray-200 dark:border-indigo-900/50 rounded-2xl p-6 sm:p-10 w-full max-w-4xl shadow-2xl shadow-indigo-200/30 dark:shadow-indigo-900/20 transform transition-all duration-500 ease-in-out hover:shadow-indigo-200/60 dark:hover:shadow-indigo-700/40 hover:-translate-y-1">
+            <div className="flex justify-between items-center mb-6 border-b border-gray-200 dark:border-indigo-900/30 pb-4">
+              <h1 className="text-3xl font-bold text-gray-900 dark:text-white tracking-tight">{title}</h1>
+              {showHome && (
+                <button
+                  onClick={() => onNavigate('home')}
+                  className="flex items-center space-x-2 text-indigo-500 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-white transition duration-200 p-2 rounded-lg hover:bg-indigo-100/50 dark:hover:bg-indigo-700/30"
+                  aria-label="Go to Home"
+                >
+                  <Home size={20} />
+                  <span className="hidden sm:inline">Home</span>
+                </button>
+              )}
+            </div>
+            {children}
+          </div>
+        );
+
+        const ProfessionalInput = ({ label, icon: Icon, type = 'text', value, onChange, isOptional = false, disabled = false }) => (
+          <div className="relative w-full">
+            <input
+              type={type}
+              id={label}
+              placeholder=" " 
+              value={value}
+              onChange={onChange}
+              disabled={disabled}
+              className={`
+                peer w-full py-3 pl-10 pr-4 bg-gray-100/50 dark:bg-gray-700/50 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-900 dark:text-white placeholder-transparent
+                focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 
+                transition duration-200 text-sm shadow-inner shadow-gray-400/30 dark:shadow-gray-900/50
+                ${disabled ? 'opacity-50 cursor-not-allowed bg-gray-200/30 dark:bg-gray-700/30' : ''}
+              `}
+            />
+            <label
+              htmlFor={label}
+              className={`
+                absolute left-10 top-3 text-gray-500 dark:text-gray-400 text-sm transition-all duration-200 ease-in-out
+                peer-placeholder-shown:top-3 peer-placeholder-shown:text-sm
+                peer-focus:top-[-10px] peer-focus:left-8 peer-focus:text-xs peer-focus:text-indigo-500 dark:peer-focus:text-indigo-300
+                peer-[:not(:placeholder-shown)]:top-[-10px] peer-[:not(:placeholder-shown)]:left-8 peer-[:not(:placeholder-shown)]:text-xs peer-[:not(:placeholder-shown)]:text-indigo-500 dark:peer-[:not(:placeholder-shown)]:text-indigo-300
+                ${disabled ? 'text-gray-400 dark:text-gray-500 peer-focus:text-gray-400 dark:peer-focus:text-gray-500' : ''}
+              `}
+            >
+              {label} {isOptional && <span className="text-xs text-gray-500">(Optional)</span>}
+            </label>
+            <Icon 
+              size={20} 
+              className={`
+                lucide absolute left-3 top-3.5 text-gray-500 dark:text-gray-400 transition-all duration-200 ease-in-out
+                peer-focus:text-indigo-500 dark:peer-focus:text-indigo-300
+                ${disabled ? 'text-gray-400 dark:text-gray-500' : ''}
+                ${value && !disabled ? 'text-indigo-500 dark:text-indigo-300' : ''}
+              `}
+            />
+          </div>
+        );
+
+        const FilePill = ({ file, onRemove }) => (
+          <motion.div
+            layout
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, x: -20 }}
+            transition={{ duration: 0.2 }}
+            className="flex items-center justify-between p-2 pl-3 bg-gray-200/60 dark:bg-gray-700/60 rounded-lg text-sm border border-gray-300/50 dark:border-gray-600/50"
+          >
+            <div className="flex items-center space-x-2 truncate">
+              <File size={16} className="lucide text-indigo-500 dark:text-indigo-300 flex-shrink-0" />
+              <span className="text-gray-700 dark:text-gray-200 truncate" title={file.name}>{file.name}</span>
+              <span className="text-gray-500 dark:text-gray-400 text-xs flex-shrink-0">({(file.size / 1024 / 1024).toFixed(2)} MB)</span>
+            </div>
+            <button onClick={onRemove} className="p-1 rounded-full text-gray-600 hover:text-red-500 hover:bg-gray-300 dark:text-gray-500 dark:hover:text-red-400 dark:hover:bg-gray-600 transition-colors flex-shrink-0">
+              <X size={16} className="lucide" />
+            </button>
+          </motion.div>
+        );
+
+        // --- Page Components ---
+
+        const HomePage = ({ onNavigate }) => (
+          <div className="flex flex-col items-center justify-center h-full text-center p-4">
+            <h1 className="text-5xl md:text-6xl font-extrabold mb-4 text-gray-900 dark:text-white tracking-tighter bg-clip-text text-transparent bg-gradient-to-r from-gray-900 via-gray-700 to-indigo-500 dark:from-white dark:via-gray-300 dark:to-indigo-300">
+              DropNet
+            </h1>
+            <p className="text-xl text-gray-600 dark:text-gray-400 mb-12 max-w-lg">
+              Secure Anonymous File Sharing. Upload multiple files, anytime and anywhere.
+            </p>
+            <div className="flex flex-col sm:flex-row space-y-6 sm:space-y-0 sm:space-x-8">
+              <button
+                onClick={() => onNavigate('upload')}
+                className="relative group overflow-hidden flex items-center justify-center space-x-3 px-10 py-4 text-lg font-bold rounded-xl bg-gradient-to-br from-indigo-600 to-indigo-700 text-white hover:from-indigo-500 hover:to-indigo-600 transition-all duration-300 shadow-2xl shadow-indigo-500/50 transform hover:scale-[1.03] active:scale-[0.98]"
+              >
+                <span className="absolute top-0 left-[-100%] w-full h-full bg-gradient-to-r from-transparent via-white/20 to-transparent transition-all duration-700 ease-in-out group-hover:left-[100%]" />
+                <UploadCloud size={24} className="lucide" />
+                <span>Upload</span>
+              </button>
+              <button
+                onClick={() => onNavigate('download')}
+                className="relative group overflow-hidden flex items-center justify-center space-x-3 px-10 py-4 text-lg font-bold rounded-xl border-2 border-gray-800 text-gray-800 hover:bg-gray-800/10 dark:border-white dark:text-white dark:hover:bg-white/10 transition-all duration-300 shadow-2xl shadow-indigo-200/50 dark:shadow-indigo-900/50 transform hover:scale-[1.03] active:scale-[0.98]"
+              >
+                <span className="absolute top-0 left-[-100%] w-full h-full bg-gradient-to-r from-transparent via-black/10 to-transparent dark:via-white/20 transition-all duration-700 ease-in-out group-hover:left-[100%]" />
+                <DownloadCloud size={24} className="lucide" />
+                <span>Download</span>
+              </button>
+            </div>
+          </div>
+        );
+
+        const UploadPage = ({ onNavigate }) => {
+          const [uploadName, setUploadName] = useState('');
+          const [password, setPassword] = useState('');
+          const [isPasswordEnabled, setIsPasswordEnabled] = useState(false);
+          const [files, setFiles] = useState([]);
+          const [isDraggingOver, setIsDraggingOver] = useState(false);
+          const [isLoading, setIsLoading] = useState(false);
+
+          const handleFileDrop = useCallback((e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsDraggingOver(false);
+            const droppedFiles = e.dataTransfer ? Array.from(e.dataTransfer.files) : [];
+            setFiles((prev) => [...prev, ...droppedFiles]);
+            console.log('Files ready for upload:', droppedFiles);
+          }, []);
+
+          const handleFileSelect = (e) => {
+            const selectedFiles = Array.from(e.target.files);
+            setFiles((prev) => [...prev, ...selectedFiles]);
+            console.log('Files ready for upload:', selectedFiles);
+          };
+          
+          const handleRemoveFile = (indexToRemove) => {
+              setFiles((prev) => prev.filter((_, index) => index !== indexToRemove));
+          };
+          
+          const handleUpload = () => {
+              if (isLoading) return;
+              setIsLoading(true);
+              console.log('Simulating Upload', { uploadName, password, files: files.map(f => f.name) });
+              
+              setTimeout(() => {
+                  setIsLoading(false);
+              }, 3000);
+          };
+
+          const isUploadDisabled = files.length === 0 || uploadName.trim() === '';
+
+          return (
+            <AppCard title="Secure Upload" onNavigate={onNavigate}>
+              <div className="space-y-8">
+                <div
+                  onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                  onDragEnter={(e) => { e.preventDefault(); e.stopPropagation(); setIsDraggingOver(true); }}
+                  onDragLeave={(e) => { e.preventDefault(); e.stopPropagation(); setIsDraggingOver(false); }}
+                  onDrop={handleFileDrop}
+                  className={`
+                    p-8 border-2 border-dashed rounded-xl text-center transition-all duration-300 ease-in-out
+                    ${isDraggingOver ? 'bg-indigo-200/30 border-indigo-400 scale-[1.02]' : 'border-indigo-400/50 bg-gray-100/50 hover:bg-gray-200/70 dark:border-indigo-700/50 dark:bg-gray-900/50 dark:hover:bg-gray-900/70'}
+                  `}
+                >
+                  <UploadCloud size={48} className={`lucide mx-auto mb-4 transition-all duration-300 ${isDraggingOver ? 'scale-110 -translate-y-1 text-indigo-500 dark:text-indigo-400' : 'text-indigo-500 dark:text-indigo-500'}`} />
+                  <p className="text-gray-600 dark:text-gray-400 mb-4">{isDraggingOver ? "Drop files to add them!" : "Drag and Drop or browse files"}</p>
+
+                  <div className="flex justify-center space-x-4">
+                    <label className="cursor-pointer px-4 py-2 text-sm font-semibold rounded-full bg-indigo-600 hover:bg-indigo-700 transition duration-200 shadow-md hover:shadow-lg shadow-indigo-500/30 text-white">
+                      Choose files
+                      <input type="file" multiple className="hidden" onChange={handleFileSelect} />
+                    </label>
+                    <label className="cursor-pointer px-4 py-2 text-sm font-semibold rounded-full bg-gray-300 text-gray-800 hover:bg-gray-400 dark:bg-gray-600 dark:text-white dark:hover:bg-gray-700 transition duration-200">
+                      Choose folder
+                      <input type="file" webkitdirectory="true" mozdirectory="true" className="hidden" onChange={handleFileSelect} />
+                    </label>
+                  </div>
+                  
+                  {files.length > 0 && (
+                    <div className="mt-6 pt-4 border-t border-gray-200 dark:border-indigo-900/50">
+                        <h4 className="text-sm font-semibold text-indigo-600 dark:text-indigo-300 mb-3 text-left">Selected Files: {files.length}</h4>
+                        <div className="max-h-32 overflow-y-auto space-y-2 pr-2">
+                            <AnimatePresence>
+                                {files.map((file, index) => (
+                                    <FilePill key={file.name + index} file={file} onRemove={() => handleRemoveFile(index)} />
+                                ))}
+                            </AnimatePresence>
+                        </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-8">
+                  <ProfessionalInput
+                    label="Upload Name"
+                    icon={User}
+                    value={uploadName}
+                    onChange={(e) => setUploadName(e.target.value)}
+                  />
+                  <div className="space-y-4">
+                    <label className="flex items-center space-x-2 cursor-pointer w-fit">
+                      <input
+                        type="checkbox"
+                        checked={isPasswordEnabled}
+                        onChange={() => setIsPasswordEnabled(!isPasswordEnabled)}
+                        className="w-4 h-4 text-indigo-600 bg-gray-200 border-gray-300 dark:bg-gray-700 dark:border-gray-600 rounded focus:ring-indigo-500 transition duration-150 shadow"
+                      />
+                      <span className="text-sm font-medium text-indigo-600 dark:text-indigo-400">Enable Password</span>
+                    </label>
+                    <ProfessionalInput
+                      label="Password"
+                      icon={Lock}
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      isOptional={!isPasswordEnabled}
+                      disabled={!isPasswordEnabled}
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-4">
+                  <button
+                    onClick={handleUpload}
+                    disabled={isUploadDisabled || isLoading}
+                    className={`
+                      w-full flex items-center justify-center space-x-3 px-8 py-3 text-lg font-bold rounded-xl transition-all duration-300 transform shadow-lg
+                      ${(isUploadDisabled || isLoading)
+                        ? 'bg-gray-300 text-gray-500 dark:bg-gray-600 dark:text-gray-400 cursor-not-allowed opacity-70'
+                        : 'bg-indigo-600 text-white hover:bg-indigo-700 shadow-indigo-500/50 hover:scale-[1.01] active:scale-[0.99]'
+                      }
+                    `}
+                  >
+                    {isLoading ? (
+                        <>
+                          <Loader2 size={24} className="lucide animate-spin" />
+                          <span>Uploading...</span>
+                        </>
+                      ) : (
+                        <>
+                          <UploadCloud size={24} className="lucide" />
+                          <span>Start Secure Upload</span>
+                        </>
+                      )}
+                  </button>
+                </div>
+              </div>
+            </AppCard>
+          );
+        };
+
+        const DownloadPage = ({ onNavigate }) => {
+          const [downloadLink, setDownloadLink] = useState('');
+          const [uploadName, setUploadName] = useState('');
+          const [password, setPassword] = useState('');
+          const [isLoading, setIsLoading] = useState(false);
+
+          const isDownloadDisabled = (downloadLink.trim() === '' && uploadName.trim() === '');
+          
+          const handleDownload = () => {
+              if (isLoading) return;
+              setIsLoading(true);
+              console.log('Simulating Download', { downloadLink, uploadName, password });
+              
+              setTimeout(() => {
+                  setIsLoading(false);
+              }, 3000);
+          };
+
+          return (
+            <AppCard title="Secure Download" onNavigate={onNavigate}>
+              <div className="space-y-8">
+                <p className="text-gray-600 dark:text-gray-400">
+                  Enter the download link or UUID and the upload name to retrieve the bundle.
+                </p>
+
+                <ProfessionalInput
+                  label="Download Link or UUID"
+                  icon={Link}
+                  value={downloadLink}
+                  onChange={(e) => setDownloadLink(e.target.value)}
+                />
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-8">
+                  <ProfessionalInput
+                    label="Upload Name"
+                    icon={User}
+                    value={uploadName}
+                    onChange={(e) => setUploadName(e.target..value)}
+                  />
+                  <ProfessionalInput
+                    label="Password"
+                    icon={Lock}
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    isOptional={true}
+                  />
+                </div>
+
+                <div className="pt-4 flex space-x-4">
+                  <button
+                    onClick={handleDownload}
+                    disabled={isDownloadDisabled || isLoading}
+                    className={`
+                      flex-grow flex items-center justify-center space-x-3 px-8 py-3 text-lg font-bold rounded-xl transition-all duration-300 transform shadow-lg
+                       ${(isDownloadDisabled || isLoading)
+                        ? 'bg-gray-300 text-gray-500 dark:bg-gray-600 dark:text-gray-400 cursor-not-allowed opacity-70'
+                        : 'bg-indigo-600 text-white hover:bg-indigo-700 shadow-indigo-500/50 hover:scale-[1.01] active:scale-[0.99]'
+                      }
+                    `}
+                  >
+                    {isLoading ? (
+                        <>
+                          <Loader2 size={24} className="lucide animate-spin" />
+                          <span>Retrieving...</span>
+                        </>
+                      ) : (
+                        <>
+                          <DownloadCloud size={24} className="lucide" />
+                          <span>Download Files</span>
+                        </>
+                      )}
+                  </button>
+                  <button
+                    onClick={() => { setDownloadLink(''); setUploadName(''); setPassword(''); }}
+                    className="px-8 py-3 text-lg font-bold rounded-xl bg-gray-300 text-gray-800 hover:bg-gray-400 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600 transition duration-200 transform hover:scale-[1.01] active:scale-[0.99]"
+                    disabled={isLoading}
+                  >
+                    Reset
+                  </button>
+                </div>
+              </div>
+            </AppCard>
+          );
+        };
+
+        // --- Main App Component ---
+        const App = () => {
+          const [currentPage, setCurrentPage] = useState('home');
+          const [isDarkMode, setIsDarkMode] = useState(true);
+
+          useEffect(() => {
+            const root = window.document.documentElement;
+            if (isDarkMode) {
+              root.classList.add('dark');
+            } else {
+              root.classList.remove('dark');
+            }
+          }, [isDarkMode]);
+
+          const renderPage = () => {
+            switch (currentPage) {
+              case 'upload':
+                return <UploadPage onNavigate={setCurrentPage} />;
+              case 'download':
+                return <DownloadPage onNavigate={setCurrentPage} />;
+              case 'home':
+              default:
+                return <HomePage onNavigate={setCurrentPage} />;
+            }
+          };
+
+          return (
+            <div className="min-h-screen flex flex-col items-center justify-center p-4 sm:p-8 font-inter antialiased text-gray-900 dark:text-white relative isolate transition-colors duration-300">
+              
+              <DynamicBackground />
+              
+              <header className="fixed top-0 left-0 right-0 z-50 p-4 flex justify-between items-center text-gray-900 dark:text-white bg-white/80 dark:bg-gray-950/80 backdrop-blur-md border-b border-gray-200 dark:border-indigo-900/50 transition-colors duration-300">
+                <div className="flex items-center space-x-2 text-2xl font-bold text-indigo-500 dark:text-indigo-400">
+                  <Zap size={28} className="lucide animate-pulse-slow" />
+                  <span>DropNet</span>
+                </div>
+                <div className="text-gray-500 dark:text-gray-300">
+                  <button 
+                    onClick={() => setIsDarkMode(prev => !prev)}
+                    className="p-2 w-10 h-10 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 transition duration-150" 
+                    aria-label="Toggle Light/Dark Mode"
+                  >
+                    <AnimatePresence mode="wait" initial={false}>
+                      <motion.div
+                        key={isDarkMode ? 'sun' : 'moon'}
+                        initial={{ opacity: 0, y: -10, rotate: -90 }}
+                        animate={{ opacity: 1, y: 0, rotate: 0 }}
+                        exit={{ opacity: 0, y: 10, rotate: 90 }}
+                        transition={{ duration: 0.2 }}
+                      >
+                        {isDarkMode ? (
+                          <Sun size={24} className="lucide transition-transform duration-300 hover:rotate-45" />
+                        ) : (
+                          <Moon size={24} className="lucide transition-transform duration-300 hover:rotate-45" />
+                        )}
+                      </motion.div>
+                    </AnimatePresence>
+                  </button>
+                </div>
+              </header>
+              
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={currentPage}
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -20 }}
+                  transition={{ duration: 0.3, ease: 'easeInOut' }}
+                  className="flex-grow flex items-center justify-center w-full mt-16 mb-8"
+                >
+                  {renderPage()}
+                </motion.div>
+              </AnimatePresence>
+
+              <footer className="w-full max-w-4xl text-center text-sm text-gray-500 dark:text-gray-600 p-4">
+                &copy; {new Date().getFullYear()} DropNet. Securely powered by Group 14.
+              </footer>
+            </div>
+          );
+        };
+
+        // --- 6. Find the root element and render the App ---
+        const container = document.getElementById('root');
+        const root = ReactDOM.createRoot(container);
+        
+        // We wrap the App in StrictMode to catch potential problems
+        root.render(
+          <StrictMode>
+            <App />
+          </StrictMode>
+        );
+
+    </script>
+</body>
+</html>
